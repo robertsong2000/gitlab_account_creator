@@ -1,0 +1,56 @@
+# 环境变量文件
+.env
+.env.local
+.env.production
+*.env
+setup_env.sh
+*env.sh
+
+# 令牌文件
+*.token
+*admin_token*
+gitlab_token*
+
+# 日志文件
+*.log
+gitlab_registration.log
+
+# 临时文件
+*.tmp
+*.temp
+temp_*
+
+# Python 缓存
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# IDE 文件
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# 操作系统文件
+.DS_Store
+Thumbs.db
+
+# 备份文件
+*.bak
+*.backup
+
+# 测试文件
+test_*
+*_test.*
+
+# 敏感配置文件
+config_*
+secrets.*
+
+# 用户数据文件（包含敏感信息）
+sample_users.*
+*users*.csv
+*users*.json
+*users*.txt
