@@ -161,7 +161,7 @@ class GitLabUserRegistrar:
                     user['name'] = email_prefix.replace('.', ' ').title()
 
                 # 添加其他可选字段
-                for field in ['username', 'skip_confirmation']:
+                for field in ['username', 'skip_confirmation', 'group', 'access_level']:
                     if field in row and row[field].strip():
                         user[field] = row[field].strip()
 
@@ -204,6 +204,156 @@ class GitLabUserRegistrar:
 
         return users
 
+    def get_user_id(self, email: str) -> int:
+        """
+        根据邮箱获取用户ID
+
+        Args:
+            email: 用户邮箱
+
+        Returns:
+            用户ID，如果找不到则返回0
+        """
+        try:
+            # 首先尝试精确匹配邮箱
+            response = requests.get(
+                f"{self.api_base}/users",
+                headers=self.headers,
+                params={'search': email}
+            )
+
+            if response.status_code == 200:
+                users = response.json()
+                # 优先精确匹配邮箱
+                for user in users:
+                    if user.get('email', '').lower() == email.lower():
+                        self.logger.debug(f"找到用户ID: {user.get('id')} 邮箱: {user.get('email')}")
+                        return user.get('id', 0)
+                
+                # 如果没有精确匹配，记录找到的相似用户
+                if users:
+                    self.logger.warning(f"未找到精确匹配的邮箱 {email}，但找到相似用户:")
+                    for user in users:
+                        self.logger.warning(f"  - ID: {user.get('id')}, 邮箱: {user.get('email')}, 用户名: {user.get('username')}")
+                
+                return 0
+            else:
+                self.logger.error(f"获取用户ID失败，状态码: {response.status_code}")
+                return 0
+        except Exception as e:
+            self.logger.error(f"获取用户ID时发生异常: {str(e)}")
+            return 0
+
+    def add_user_to_group(self, user_id: int, group_id: int, access_level: int = 30) -> Tuple[bool, str]:
+        """
+        将用户添加到组并授予权限
+
+        Args:
+            user_id: 用户ID
+            group_id: 组ID
+            access_level: 访问级别 (10: Guest, 20: Reporter, 30: Developer, 40: Maintainer, 50: Owner)
+
+        Returns:
+            (是否成功, 消息)
+        """
+        try:
+            data = {
+                'user_id': user_id,
+                'access_level': access_level
+            }
+
+            response = requests.post(
+                f"{self.api_base}/groups/{group_id}/members",
+                headers=self.headers,
+                json=data
+            )
+
+            if response.status_code == 201:
+                message = f"成功将用户ID {user_id} 添加到组ID {group_id}，权限级别: {access_level}"
+                self.logger.info(message)
+                return True, message
+            elif response.status_code == 409:
+                message = f"用户ID {user_id} 已在组ID {group_id} 中"
+                self.logger.warning(message)
+                return False, message
+            else:
+                error_msg = f"添加用户到组失败，状态码: {response.status_code}"
+                try:
+                    error_detail = response.json()
+                    error_msg += f", 错误: {error_detail.get('message', '未知错误')}"
+                except:
+                    error_msg += f", 响应: {response.text}"
+
+                self.logger.error(error_msg)
+                return False, error_msg
+
+        except Exception as e:
+            error_msg = f"添加用户到组时发生异常: {str(e)}"
+            self.logger.error(error_msg)
+            return False, error_msg
+
+    def get_group_id(self, group_path: str) -> int:
+        """
+        根据组路径获取组ID
+
+        Args:
+            group_path: 组路径或组ID
+
+        Returns:
+            组ID，如果找不到则返回0
+        """
+        try:
+            # 检查是否是数字ID
+            if group_path.isdigit():
+                group_id = int(group_path)
+                self.logger.debug(f"检测到组ID: {group_id}")
+                
+                # 验证组ID是否存在
+                response = requests.get(
+                    f"{self.api_base}/groups/{group_id}",
+                    headers=self.headers
+                )
+                
+                if response.status_code == 200:
+                    group = response.json()
+                    self.logger.debug(f"验证组ID成功: {group.get('name')} (ID: {group.get('id')})")
+                    return group_id
+                else:
+                    self.logger.error(f"验证组ID失败，状态码: {response.status_code}")
+                    return 0
+            else:
+                # 按组路径搜索
+                self.logger.debug(f"搜索组: {group_path}")
+                response = requests.get(
+                    f"{self.api_base}/groups",
+                    headers=self.headers,
+                    params={'search': group_path}
+                )
+
+                if response.status_code == 200:
+                    groups = response.json()
+                    self.logger.debug(f"找到 {len(groups)} 个匹配的组")
+                    
+                    # 优先精确匹配路径
+                    for group in groups:
+                        if group.get('path') == group_path or group.get('full_path') == group_path:
+                            self.logger.debug(f"精确匹配到组: {group.get('name')} (ID: {group.get('id')})")
+                            return group.get('id', 0)
+                    
+                    # 如果没有精确匹配，记录找到的相似组
+                    if groups:
+                        self.logger.warning(f"未找到精确匹配的组 {group_path}，但找到相似组:")
+                        for group in groups:
+                            self.logger.warning(f"  - ID: {group.get('id')}, 路径: {group.get('path')}, 全路径: {group.get('full_path')}, 名称: {group.get('name')}")
+                    
+                    return 0
+                else:
+                    self.logger.error(f"获取组ID失败，状态码: {response.status_code}")
+                    return 0
+        except Exception as e:
+            self.logger.error(f"获取组ID时发生异常: {str(e)}")
+            return 0
+
     def register_user(self, user: Dict[str, str]) -> Tuple[bool, str]:
         """
         注册单个用户到 GitLab
@@ -221,7 +371,9 @@ class GitLabUserRegistrar:
                 'password': user['password'],
                 'name': user['name'],
                 'username': user.get('username', user['email'].split('@')[0]),
-                'skip_confirmation': user.get('skip_confirmation', 'true').lower() == 'true'
+                'skip_confirmation': user.get('skip_confirmation', 'true').lower() == 'true',
+                'force_random_password': user.get('force_random_password', 'false').lower() == 'true',
+                'reset_password': user.get('reset_password', 'true').lower() == 'true'
             }
 
             # 调用 GitLab API 创建用户
@@ -233,12 +385,78 @@ class GitLabUserRegistrar:
 
             if response.status_code == 201:
                 user_data = response.json()
-                message = f"成功注册用户: {user['email']} (ID: {user_data.get('id')})"
+                user_id = user_data.get('id')
+                message = f"成功注册用户: {user['email']} (ID: {user_id})"
                 self.logger.info(message)
+                
+                # 如果用户信息中包含组和权限信息，则将用户添加到组
+                if 'group' in user and user['group']:
+                    group_path = user['group']
+                    access_level = int(user.get('access_level', 20))  # 默认为Reporter权限
+                    
+                    self.logger.info(f"尝试将用户 {user['email']} 添加到组 {group_path}，权限级别: {access_level}")
+                    
+                    # 获取组ID
+                    group_id = self.get_group_id(group_path)
+                    if group_id > 0:
+                        self.logger.info(f"找到组 {group_path}，ID: {group_id}")
+                        # 将用户添加到组
+                        success, group_message = self.add_user_to_group(user_id, group_id, access_level)
+                        if success:
+                            message += f"，并已添加到组 {group_path}"
+                        else:
+                            message += f"，但添加到组失败: {group_message}"
+                    else:
+                        error_msg = f"找不到组 {group_path}"
+                        self.logger.error(error_msg)
+                        message += f"，但找不到组 {group_path}"
+                
                 return True, message
             elif response.status_code == 409:
+                # 尝试获取更详细的错误信息
+                error_detail = ""
+                try:
+                    error_json = response.json()
+                    error_detail = error_json.get('message', '')
+                except:
+                    pass
+                
                 message = f"用户已存在: {user['email']}"
+                if error_detail:
+                    message += f" (详细信息: {error_detail})"
+                
                 self.logger.warning(message)
+                
+                # 如果用户已存在，但需要添加到组
+                if 'group' in user and user['group']:
+                    group_path = user['group']
+                    access_level = int(user.get('access_level', 20))  # 默认为Reporter权限
+                    
+                    self.logger.info(f"用户已存在，尝试将 {user['email']} 添加到组 {group_path}，权限级别: {access_level}")
+                    
+                    # 获取用户ID
+                    user_id = self.get_user_id(user['email'])
+                    if user_id > 0:
+                        self.logger.info(f"找到用户 {user['email']}，ID: {user_id}")
+                        # 获取组ID
+                        group_id = self.get_group_id(group_path)
+                        if group_id > 0:
+                            self.logger.info(f"找到组 {group_path}，ID: {group_id}")
+                            # 将用户添加到组
+                            success, group_message = self.add_user_to_group(user_id, group_id, access_level)
+                            if success:
+                                message += f"，但已添加到组 {group_path}"
+                            else:
+                                message += f"，添加到组也失败: {group_message}"
+                        else:
+                            error_msg = f"找不到组 {group_path}"
+                            self.logger.error(error_msg)
+                            message += f"，且找不到组 {group_path}"
+                    else:
+                        error_msg = f"找不到用户ID"
+                        self.logger.error(error_msg)
+                        message += f"，且找不到用户ID"
+                
                 return False, message
             else:
                 error_msg = f"注册失败: {user['email']}, 状态码: {response.status_code}"
@@ -302,13 +520,19 @@ class GitLabUserRegistrar:
             {
                 "email": "user1@company.com",
                 "password": "35QSzW3tWn5W76B",
-                "name": "张三"
+                "name": "张三",
+                "group": "dev-team",
+                "access_level": "20",
+                "reset_password": "true"
             },
             {
                 "email": "user2@company.com",
                 "password": "35QSzW3tWn5W76B",
                 "name": "李四",
-                "username": "lisi"
+                "username": "lisi",
+                "group": "qa-team",
+                "access_level": "20",
+                "reset_password": "true"
             }
         ]
 
@@ -318,9 +542,9 @@ class GitLabUserRegistrar:
         # CSV 示例
         with open('sample_users.csv', 'w', newline='', encoding='utf-8') as f:
             writer = csv.writer(f)
-            writer.writerow(['email', 'password', 'name', 'username'])
-            writer.writerow(['user3@company.com', '35QSzW3tWn5W76B', '王五', 'wangwu'])
-            writer.writerow(['user4@company.com', '35QSzW3tWn5W76B', '赵六', 'zhaoliu'])
+            writer.writerow(['email', 'password', 'name', 'username', 'group', 'access_level', 'reset_password'])
+            writer.writerow(['user3@company.com', '35QSzW3tWn5W76B', '王五', 'wangwu', 'dev-team', '20', 'true'])
+            writer.writerow(['user4@company.com', '35QSzW3tWn5W76B', '赵六', 'zhaoliu', 'qa-team', '20', 'true'])
 
         # TXT 示例
         with open('sample_users.txt', 'w', encoding='utf-8') as f:
@@ -329,6 +553,8 @@ class GitLabUserRegistrar:
             f.write("user6@company.com:35QSzW3tWn5W76B\n")
 
         self.logger.info("已生成示例文件: sample_users.json, sample_users.csv, sample_users.txt")
+        self.logger.info("权限级别说明: 10=Guest, 20=Reporter, 30=Developer, 40=Maintainer, 50=Owner")
+        self.logger.info("reset_password: true表示用户首次登录后必须修改密码")
 
 
 def main():

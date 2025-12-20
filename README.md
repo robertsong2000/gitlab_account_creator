@@ -1,192 +1,123 @@
 # GitLab 批量用户注册工具
 
-一个通过 GitLab API 批量注册用户的 Python 脚本，支持从多种格式的文件中读取用户信息。
+这是一个用于批量创建GitLab用户的Python脚本，支持从CSV、JSON或TXT文件读取用户信息并批量注册。
 
-## 功能特性
+## 功能特点
 
-- 📁 支持多种文件格式：JSON、CSV、TXT
-- 🚀 直接调用 GitLab API 进行批量注册
-- 📝 详细的日志记录和错误处理
-- 🔒 支持管理员访问令牌认证
-- ⚡ 可配置请求延迟，避免 API 限制
-- ✅ 包含 dry-run 模式，便于测试
+- 支持从CSV、JSON或TXT文件批量导入用户信息
+- 自动将用户添加到指定组并设置权限级别
+- 支持强制用户首次登录后修改密码
+- 详细的日志记录和错误处理
+- 支持组ID或组路径两种方式指定组
+- 支持环境变量配置
 
-## 安装要求
-
-- Python 3.6+
-- requests 库
+## 安装依赖
 
 ```bash
-pip install requests
+pip install -r requirements.txt
 ```
 
-## 快速开始
+## 使用方法
 
-### 1. 生成示例文件
+### 1. 命令行参数方式
 
 ```bash
-# 方法一：使用脚本生成示例文件
-python3 gitlab_batch_register.py --generate-samples
-
-# 方法二：使用预制的示例文件
-# example_users.json - JSON 格式示例
-# example_users.csv - CSV 格式示例
-# example_users.txt - 简单文本格式示例
+python gitlab_batch_register.py --gitlab-url http://gitlab.poc.cn --admin-token glpat-xxxxxxxxxxxxxxxxxxxx --users-file new_user.csv
 ```
 
-### 2. 获取 GitLab 管理员令牌
+### 2. 环境变量方式
 
-1. 登录 GitLab 管理员账户
-2. 进入 **User Settings** > **Access Tokens**
-3. 点击 **Add personal access token**
-4. 设置令牌名称和过期时间
-5. 选择权限：`api`, `read_api`, `read_user`（可选：`sudo`）
-
-**注意**: GitLab 没有 `create_user` 权限，用户创建功能包含在 `api` 权限中
-
-6. 复制生成的令牌（格式：`glpat-xxxxxxxxxxxxxxxxxxxx`）
-
-### 3. 设置环境变量
-
-#### 方法一：使用 .env 文件（推荐）
 ```bash
-# 创建 .env 文件
-echo "GITLAB_URL='https://your-gitlab.com'" > .env
-echo "GITLAB_ADMIN_TOKEN='your_token_here'" >> .env
-
-# 脚本会自动从 .env 文件加载环境变量
-python3 gitlab_batch_register.py --users-file users.json
+export GITLAB_URL='http://gitlab.poc.cn'
+export GITLAB_ADMIN_TOKEN='glpat-xxxxxxxxxxxxxxxxxxxx'
+python gitlab_batch_register.py --users-file new_user.csv
 ```
 
-#### 方法二：手动设置环境变量
+### 3. 使用.env文件
+
+创建`.env`文件：
+```
+GITLAB_URL=http://gitlab.poc.cn
+GITLAB_ADMIN_TOKEN=glpat-xxxxxxxxxxxxxxxxxxxx
+```
+
+然后运行：
 ```bash
-export GITLAB_URL='https://your-gitlab.com'
-export GITLAB_ADMIN_TOKEN='your_token_here'
+python gitlab_batch_register.py --users-file new_user.csv
 ```
 
-#### 方法三：使用启动脚本（如果存在）
-```bash
-source setup_env.sh
+## 用户文件格式
+
+### CSV格式
+
+```csv
+email,password,name,username,group,access_level,reset_password
+test@renault.com,35QSzW3tWn5W76B,test,test,93,20,true
 ```
 
-### 4. 准备用户数据
+### JSON格式
 
-#### JSON 格式 (recommended)
 ```json
 [
   {
-    "email": "user@company.com",
+    "email": "user1@company.com",
     "password": "35QSzW3tWn5W76B",
-    "name": "用户姓名",
-    "username": "username"
+    "name": "张三",
+    "username": "zhangsan",
+    "group": "dev-team",
+    "access_level": "20",
+    "reset_password": "true"
   }
 ]
 ```
 
-#### CSV 格式
-```csv
-email,password,name,username
-user@company.com,35QSzW3tWn5W76B,用户姓名,username
+### TXT格式
+
+```
+user1@company.com:35QSzW3tWn5W76B
+user2@company.com:35QSzW3tWn5W76B
 ```
 
-#### TXT 格式
-```txt
-user@company.com:35QSzW3tWn5W76B
-```
+## 字段说明
 
-### 5. 执行批量注册
+- `email`: 用户邮箱（必填）
+- `password`: 用户密码（必填）
+- `name`: 用户姓名（必填）
+- `username`: 用户名（可选，默认使用邮箱前缀）
+- `group`: 组ID或组路径（可选）
+- `access_level`: 权限级别（可选，默认为20）
+  - 10: Guest（访客）
+  - 20: Reporter（报告者）
+  - 30: Developer（开发者）
+  - 40: Maintainer（维护者）
+  - 50: Owner（所有者）
+- `reset_password`: 是否强制用户首次登录后修改密码（可选，默认为true）
+  - true: 强制修改
+  - false: 不强制修改
+
+## 强制修改密码功能
+
+当`reset_password`字段设置为`true`时，用户首次登录后将被强制修改密码。这提高了账户安全性，确保只有用户本人知道最终密码。
+
+## 生成示例文件
 
 ```bash
-# 测试连接和文件格式
-python3 gitlab_batch_register.py --users-file example_users.json --dry-run
-
-# 执行注册
-python3 gitlab_batch_register.py --users-file example_users.json
+python gitlab_batch_register.py --generate-samples
 ```
 
-## 命令行参数
+## 测试连接
 
-| 参数 | 必需 | 描述 | 示例 |
-|------|------|------|------|
-| `--gitlab-url` | - | GitLab 实例 URL | `https://gitlab.company.com` |
-| `--admin-token` | - | GitLab 管理员访问令牌 | `glpat-xxxxxxxxxxxxxxxxxxxx` |
-| `--users-file` | ✓ | 用户信息文件路径 | `users.json` |
-| `--delay` | - | 请求间隔时间（秒） | `1.5` |
-| `--dry-run` | - | 仅测试，不实际注册 | - |
-| `--generate-samples` | - | 生成示例文件 | - |
-
-## 使用示例
-
-### 基本用法
 ```bash
-# 使用环境变量
-python3 gitlab_batch_register.py --users-file users.json
-
-# 使用命令行参数
-python3 gitlab_batch_register.py \
-  --gitlab-url "https://gitlab.company.com" \
-  --admin-token "glpat-your-token" \
-  --users-file users.json
+python gitlab_batch_register.py --dry-run
 ```
 
-### 高级用法
-```bash
-# 使用延迟避免 API 限制
-python3 gitlab_batch_register.py \
-  --users-file users.json \
-  --delay 2.0
+## 日志
 
-# 仅测试不实际注册
-python3 gitlab_batch_register.py \
-  --users-file users.json \
-  --dry-run
-```
+所有操作都会记录到`gitlab_registration.log`文件中，包括成功注册的用户和失败的原因。
 
-## 支持的用户字段
+## 注意事项
 
-| 字段 | 必需 | 描述 |
-|------|------|------|
-| `email` | ✓ | 用户邮箱地址 |
-| `password` | ✓ | 用户密码 |
-| `name` | - | 用户显示名称（默认从邮箱生成） |
-| `username` | - | GitLab 用户名（默认使用邮箱前缀） |
-| `skip_confirmation` | - | 是否跳过邮箱确认（默认 true） |
-
-## 日志和输出
-
-脚本会生成详细的日志文件 `gitlab_registration.log`，包含：
-- 连接状态
-- 每个用户的注册结果
-- 错误信息和异常
-
-控制台会显示：
-- 注册进度
-- 最终统计结果
-- 成功/失败/跳过的用户数量
-
-## 安全注意事项
-
-- 🔐 请妥善保管管理员访问令牌
-- 🔒 建议使用环境变量存储令牌，不要在命令行中直接使用
-- 📝 密码文件应妥善保管，使用后删除
-- 🚀 仅在测试环境或获得授权的情况下使用
-
-## 故障排除
-
-### 常见问题
-
-**Q: 连接 GitLab 失败**
-A: 检查 GitLab URL 和访问令牌是否正确，确保令牌具有 api 权限
-
-**Q: 用户注册失败**
-A: 检查用户邮箱格式是否正确，密码是否符合 GitLab 密码策略
-
-**Q: 权限不足**
-A: 确保令牌具有 `api` 权限，并且创建者是管理员
-
-**Q: 环境变量未生效**
-A: 使用 `source setup_env.sh` 或手动设置环境变量
-
-## 许可证
-
-MIT License
+1. 确保提供的GitLab管理员令牌有足够的权限
+2. 组ID和组路径都可以使用，脚本会自动识别
+3. 如果用户已存在，脚本会跳过注册但仍会尝试将用户添加到指定组
+4. 建议在大量用户注册前先进行小规模测试
