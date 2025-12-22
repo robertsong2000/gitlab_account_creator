@@ -372,9 +372,19 @@ class GitLabUserRegistrar:
                 'name': user['name'],
                 'username': user.get('username', user['email'].split('@')[0]),
                 'skip_confirmation': user.get('skip_confirmation', 'true').lower() == 'true',
-                'force_random_password': user.get('force_random_password', 'false').lower() == 'true',
-                'reset_password': user.get('reset_password', 'true').lower() == 'true'
+                'reset_password': user.get('reset_password', 'false').lower() == 'true'
             }
+
+            # 打印调试信息
+            self.logger.info(f"=== 注册用户调试信息 ===")
+            self.logger.info(f"用户邮箱: {register_data['email']}")
+            self.logger.info(f"用户名: {register_data['username']}")
+            self.logger.info(f"密码长度: {len(register_data['password'])} 字符")
+            self.logger.info(f"密码内容: '{register_data['password']}'")
+            self.logger.info(f"是否跳过确认: {register_data['skip_confirmation']}")
+            self.logger.info(f"是否重置密码: {register_data['reset_password']}")
+            self.logger.info(f"完整请求数据: {register_data}")
+            self.logger.info(f"API端点: {self.api_base}/users")
 
             # 调用 GitLab API 创建用户
             response = requests.post(
@@ -383,9 +393,15 @@ class GitLabUserRegistrar:
                 json=register_data
             )
 
+            # 打印响应调试信息
+            self.logger.info(f"HTTP状态码: {response.status_code}")
+            self.logger.info(f"响应头: {dict(response.headers)}")
+            self.logger.info(f"响应内容: {response.text}")
+
             if response.status_code == 201:
                 user_data = response.json()
                 user_id = user_data.get('id')
+                self.logger.info(f"解析后的用户数据: {user_data}")
                 message = f"成功注册用户: {user['email']} (ID: {user_id})"
                 self.logger.info(message)
                 
@@ -512,6 +528,60 @@ class GitLabUserRegistrar:
                 time.sleep(delay)
 
         return results
+
+    def reset_user_password(self, user_id: int, new_password: str, force_password_change: bool = False) -> Tuple[bool, str]:
+        """
+        为用户重置密码
+
+        Args:
+            user_id: 用户ID
+            new_password: 新密码
+            force_password_change: 是否强制用户下次登录时修改密码
+
+        Returns:
+            (是否成功, 消息)
+        """
+        try:
+            reset_data = {
+                'password': new_password,
+                'force_password_change': force_password_change
+            }
+
+            self.logger.info(f"=== 重置密码调试信息 ===")
+            self.logger.info(f"用户ID: {user_id}")
+            self.logger.info(f"新密码长度: {len(new_password)} 字符")
+            self.logger.info(f"新密码内容: '{new_password}'")
+            self.logger.info(f"是否强制修改密码: {force_password_change}")
+
+            # 调用 GitLab API 重置用户密码
+            response = requests.put(
+                f"{self.api_base}/users/{user_id}",
+                headers=self.headers,
+                json=reset_data
+            )
+
+            self.logger.info(f"HTTP状态码: {response.status_code}")
+            self.logger.info(f"响应内容: {response.text}")
+
+            if response.status_code == 200:
+                user_data = response.json()
+                self.logger.info(f"密码重置成功，用户数据: {user_data}")
+                return True, f"成功为用户ID {user_id} 重置密码"
+            else:
+                error_msg = f"重置密码失败，状态码: {response.status_code}"
+                try:
+                    error_detail = response.json()
+                    error_msg += f", 错误: {error_detail.get('message', '未知错误')}"
+                except:
+                    error_msg += f", 响应: {response.text}"
+
+                self.logger.error(error_msg)
+                return False, error_msg
+
+        except Exception as e:
+            error_msg = f"重置用户 {user_id} 密码时发生异常: {str(e)}"
+            self.logger.error(error_msg)
+            return False, error_msg
 
     def generate_sample_files(self):
         """生成示例文件"""
