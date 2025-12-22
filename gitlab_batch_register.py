@@ -161,7 +161,7 @@ class GitLabUserRegistrar:
                     user['name'] = email_prefix.replace('.', ' ').title()
 
                 # 添加其他可选字段
-                for field in ['username', 'skip_confirmation', 'group', 'access_level']:
+                for field in ['username', 'skip_confirmation', 'reset_password', 'group', 'access_level']:
                     if field in row and row[field].strip():
                         user[field] = row[field].strip()
 
